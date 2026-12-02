@@ -2,6 +2,14 @@
 
 This project follows Semantic Versioning. Dates use ISO 8601.
 
+## Unreleased
+
+### Changed
+
+- List every enum value explicitly in the format, relation, interval and
+  wire-kind switches for the Golib lint floor. Parsing, formatting and
+  validation results are unchanged.
+
 ## 3.0.0 - 2026-10-23
 
 ### Changed

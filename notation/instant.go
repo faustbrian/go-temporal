@@ -73,6 +73,8 @@ func ParseInstant(value string, format Format, limits temporal.Limits) (instant.
 		startText, endText, bounds, err = splitBounded(value, false)
 	case Bourbaki:
 		startText, endText, bounds, err = splitBounded(value, true)
+	case FormatInvalid:
+		fallthrough
 	default:
 		return instant.Period{}, diagnostic.New(limits.ErrorBytes, temporal.ErrUnsupported.Error(), temporal.ErrUnsupported)
 	}
@@ -140,6 +142,8 @@ func FormatInstant(period instant.Period, format Format, limits temporal.Limits)
 	case Bourbaki:
 		left, right := bourbakiBrackets(period.Bounds())
 		value = left + start + "," + end + right
+	case FormatInvalid:
+		fallthrough
 	default:
 		return "", temporal.ErrUnsupported
 	}

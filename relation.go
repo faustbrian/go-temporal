@@ -92,9 +92,9 @@ func (r Relation) Converse() Relation {
 		return Meets
 	case After:
 		return Before
-	default:
-		return RelationInvalid
+	case RelationInvalid:
 	}
+	return RelationInvalid
 }
 
 // String returns the canonical lower-case relation name.
@@ -126,7 +126,7 @@ func (r Relation) String() string {
 		return "met-by"
 	case After:
 		return "after"
-	default:
-		return ""
+	case RelationInvalid:
 	}
+	return ""
 }

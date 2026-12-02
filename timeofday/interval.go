@@ -117,6 +117,8 @@ func (i Interval) WithStart(start Time) (Interval, error) {
 		return Collapsed(start), nil
 	case FullDayKind:
 		return Interval{}, temporal.ErrUnsupported
+	case Ordinary, Circular:
+		fallthrough
 	default:
 		return Between(start, i.end, i.bounds)
 	}
@@ -130,6 +132,8 @@ func (i Interval) WithEnd(end Time) (Interval, error) {
 		return Collapsed(end), nil
 	case FullDayKind:
 		return Interval{}, temporal.ErrUnsupported
+	case Ordinary, Circular:
+		fallthrough
 	default:
 		return Between(i.start, end, i.bounds)
 	}
@@ -149,6 +153,8 @@ func (i Interval) Duration() time.Duration {
 		return day
 	case Circular:
 		return day - i.start.offset + i.end.offset
+	case Ordinary:
+		fallthrough
 	default:
 		return i.end.offset - i.start.offset
 	}
@@ -178,6 +184,8 @@ func (i Interval) Includes(value Time) bool {
 			return i.bounds.IncludesEnd()
 		}
 		return false
+	case Ordinary:
+		fallthrough
 	default:
 		if value.Compare(i.start) < 0 || value.Compare(i.end) > 0 {
 			return false
@@ -432,6 +440,8 @@ func (i Interval) segments() []dailySegment {
 			{start: 0, end: i.end.offset, includeStart: true, includeEnd: i.bounds.IncludesEnd()},
 			{start: i.start.offset, end: day, includeStart: i.bounds.IncludesStart(), includeEnd: true},
 		}
+	case Ordinary:
+		fallthrough
 	default:
 		return []dailySegment{{
 			start:        i.start.offset,

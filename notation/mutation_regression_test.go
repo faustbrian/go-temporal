@@ -83,20 +83,24 @@ func TestDurationFractionsScaleEverySupportedPrecision(t *testing.T) {
 func TestDurationFormattingIsCanonicalForEveryComponentCombination(t *testing.T) {
 	t.Parallel()
 
-	tests := map[time.Duration]string{
-		0:                         "PT0S",
-		time.Nanosecond:           "PT0.000000001S",
-		time.Second:               "PT1S",
-		time.Minute:               "PT1M",
-		time.Hour:                 "PT1H",
-		24 * time.Hour:            "P1D",
-		time.Hour + time.Minute:   "PT1H1M",
-		time.Hour + time.Second:   "PT1H1S",
-		time.Minute + time.Second: "PT1M1S",
-		24*time.Hour + time.Hour + time.Minute + time.Second + 1: "P1DT1H1M1.000000001S",
-		-(time.Hour + time.Minute + time.Second):                 "-PT1H1M1S",
+	tests := []struct {
+		raw  time.Duration
+		want string
+	}{
+		{0, "PT0S"},
+		{time.Nanosecond, "PT0.000000001S"},
+		{time.Second, "PT1S"},
+		{time.Minute, "PT1M"},
+		{time.Hour, "PT1H"},
+		{24 * time.Hour, "P1D"},
+		{time.Hour + time.Minute, "PT1H1M"},
+		{time.Hour + time.Second, "PT1H1S"},
+		{time.Minute + time.Second, "PT1M1S"},
+		{24*time.Hour + time.Hour + time.Minute + time.Second + 1, "P1DT1H1M1.000000001S"},
+		{-(time.Hour + time.Minute + time.Second), "-PT1H1M1S"},
 	}
-	for raw, want := range tests {
+	for _, test := range tests {
+		raw, want := test.raw, test.want
 		got, err := FormatDuration(timeofday.NewDuration(raw), temporal.Limits{})
 		if err != nil || got != want {
 			t.Fatalf("FormatDuration(%v) = %q, %v; want %q", raw, got, err, want)

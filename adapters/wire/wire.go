@@ -202,9 +202,9 @@ func (d Document) validate(limits temporal.Limits) error {
 	case KindDuration:
 		_, err := d.Duration(limits)
 		return err
-	default:
-		return temporal.ErrUnsupported
+	case KindInstantSet, KindDateSet, KindDailySet:
 	}
+	return temporal.ErrUnsupported
 }
 
 // Marshal returns deterministic JSON for a valid versioned document.

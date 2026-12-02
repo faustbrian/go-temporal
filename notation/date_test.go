@@ -9,7 +9,9 @@ import (
 	calendar "github.com/faustbrian/go-calendar/v2"
 	temporal "github.com/faustbrian/go-temporal/v3"
 	"github.com/faustbrian/go-temporal/v3/dateperiod"
+	"github.com/faustbrian/go-temporal/v3/instant"
 	"github.com/faustbrian/go-temporal/v3/notation"
+	"github.com/faustbrian/go-temporal/v3/timeofday"
 )
 
 func civilPeriod(t *testing.T, bounds temporal.Bounds) dateperiod.Period {
@@ -94,5 +96,29 @@ func TestDateNotationRejectsMalformedAndBoundedInput(t *testing.T) {
 	}
 	if _, err := notation.FormatDate(civilPeriod(t, temporal.ClosedOpen), notation.ISO80000, temporal.Limits{Precision: 10}); !errors.Is(err, temporal.ErrLimit) {
 		t.Fatalf("FormatDate(limits) error = %v", err)
+	}
+}
+
+func TestFormatInvalidIsUnsupported(t *testing.T) {
+	t.Parallel()
+
+	limits := temporal.Limits{}
+	if _, err := notation.ParseDate("2026-01-02/2026-03-04", notation.FormatInvalid, limits); !errors.Is(err, temporal.ErrUnsupported) {
+		t.Fatalf("ParseDate(FormatInvalid) error = %v", err)
+	}
+	if _, err := notation.FormatDate(dateperiod.Period{}, notation.FormatInvalid, limits); !errors.Is(err, temporal.ErrUnsupported) {
+		t.Fatalf("FormatDate(FormatInvalid) error = %v", err)
+	}
+	if _, err := notation.ParseInstant("2026-01-02T00:00:00Z/2026-03-04T00:00:00Z", notation.FormatInvalid, limits); !errors.Is(err, temporal.ErrUnsupported) {
+		t.Fatalf("ParseInstant(FormatInvalid) error = %v", err)
+	}
+	if _, err := notation.FormatInstant(instant.Period{}, notation.FormatInvalid, limits); !errors.Is(err, temporal.ErrUnsupported) {
+		t.Fatalf("FormatInstant(FormatInvalid) error = %v", err)
+	}
+	if _, err := notation.ParseDailyInterval("08:00/16:00", notation.FormatInvalid, limits); !errors.Is(err, temporal.ErrUnsupported) {
+		t.Fatalf("ParseDailyInterval(FormatInvalid) error = %v", err)
+	}
+	if _, err := notation.FormatDailyInterval(timeofday.Interval{}, notation.FormatInvalid, limits); !errors.Is(err, temporal.ErrUnsupported) {
+		t.Fatalf("FormatDailyInterval(FormatInvalid) error = %v", err)
 	}
 }
