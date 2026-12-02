@@ -203,9 +203,9 @@ func (d CollectionDocument) validate(limits temporal.Limits) error {
 	case KindDailySet:
 		_, err := d.DailySet(limits)
 		return err
-	default:
-		return temporal.ErrUnsupported
+	case KindInstantPeriod, KindDatePeriod, KindDailyInterval, KindTime, KindDuration:
 	}
+	return temporal.ErrUnsupported
 }
 
 // MarshalCollection returns deterministic JSON for a valid collection.

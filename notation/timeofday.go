@@ -37,6 +37,8 @@ func ParseDailyInterval(value string, format Format, limits temporal.Limits) (ti
 		startText, endText, bounds, err = splitBounded(value, false)
 	case Bourbaki:
 		startText, endText, bounds, err = splitBounded(value, true)
+	case FormatInvalid:
+		fallthrough
 	default:
 		return timeofday.Interval{}, diagnostic.New(limits.ErrorBytes, temporal.ErrUnsupported.Error(), temporal.ErrUnsupported)
 	}
@@ -96,6 +98,8 @@ func FormatDailyInterval(interval timeofday.Interval, format Format, limits temp
 	case Bourbaki:
 		left, right := bourbakiBrackets(interval.Bounds())
 		value = left + start + "," + end + right
+	case FormatInvalid:
+		fallthrough
 	default:
 		return "", temporal.ErrUnsupported
 	}

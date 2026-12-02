@@ -105,7 +105,7 @@ func (p Period) Expand(duration time.Duration) (Period, error) {
 //
 //lint:ignore QF1009 structural equality deliberately includes location identity
 func (p Period) Equal(other Period) bool {
-	return p.start == other.start && p.end == other.end && p.bounds == other.bounds
+	return p.start == other.start && p.end == other.end && p.bounds == other.bounds //nolint:staticcheck // QF1009: structural equality deliberately includes location identity.
 }
 
 // SetEqual reports whether two periods represent exactly the same set.
