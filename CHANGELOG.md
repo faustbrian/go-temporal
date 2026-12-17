@@ -6,6 +6,12 @@ This project follows Semantic Versioning. Dates use ISO 8601.
 
 ### Changed
 
+- Run CI with this repository's own `scripts/check.sh` and standard tools
+  pinned in `tools/go.mod`: `go vet`, race-enabled tests, glippy, govulncheck,
+  gosec, gitleaks and apidiff, with PostgreSQL as a service container. The
+  repository no longer depends on go-library-tools; `.golib.yaml`,
+  `modules.json`, `packages.json`, the golib Makefile, the cspell setup, the
+  API baseline and the `.verification` evidence are removed.
 - List every enum value explicitly in the format, relation, interval and
   wire-kind switches for the Golib lint floor. Parsing, formatting and
   validation results are unchanged.

@@ -3,7 +3,7 @@
 [Documentation index](README.md)
 
 This report records the release evidence for the temporal algebra audit. The
-commands are reproducible through the `Makefile`; dated results below were
+commands are reproducible with `scripts/check.sh` and `go test`; dated results below were
 captured on 2026-07-17 with Go 1.26.5 on Darwin/arm64.
 
 ## Bound and relation truth tables
@@ -135,19 +135,17 @@ optional `temporalchart` extension seam over immutable public values.
 
 The v2 release baseline recorded the following gate evidence, including the
 `postgres` package that v3 moved to `adapters/postgres`. Those outcomes remain
-historical evidence, not proof for a later source. The explicit full entrypoint
-below preserves those gate scopes; ordinary `make check` and `make ci` now select
-bounded local verification. Current execution and hosted CI are separate facts.
+historical evidence, not proof for a later source; the full-assurance and
+mutation tooling that produced them is retired. Current execution and hosted CI
+are separate facts.
 
-- `make check-full`: the shared contract's format, vet, lint, static analysis, tests,
-  exact 100.0%
+- full assurance: format, vet, lint, static analysis, tests, exact 100.0%
   statement coverage, race, fuzz smoke, workflow lint, docs, and API diff;
-- `golib check --all`: the shared contract's blocking security and benchmark
-  gates;
+- security and benchmark gates;
 - `make -f verification/package.mk php-compat PHP_TEMPORAL_SOURCE=<pinned checkout>`:
   exact fixture match;
 - `go test -tags=integration ./postgres`: PostgreSQL 18.3 integration;
-- `golib mutation --module .`: no surviving mutant in any configured scope.
+- mutation testing: no surviving mutant in any configured scope.
 
 Mutation detail:
 

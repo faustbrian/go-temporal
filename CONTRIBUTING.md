@@ -4,7 +4,7 @@
 
 1. Read [`AGENTS.md`](AGENTS.md) and the affected package's docs.
 2. Run `go test ./...` or the affected package's narrower tests.
-3. Identify owned dependencies and reverse dependants in `modules.json`.
+3. Inspect direct consumers when changing a public or composition contract.
 4. Preserve unrelated work and generated/corpus provenance.
 
 ## Changes
@@ -40,27 +40,22 @@ Standalone `go test ./...` runs deterministic tests, fuzz seeds and saved corpus
 regressions without sibling checkouts or ecosystem ledgers. Tagged PostgreSQL
 tests are separate from this untagged route.
 
-With the checksum-pinned public verifier selected by `.golib.yaml`, use:
-
-```bash
-make inventory
-make check
-make ci
-```
-
-`check` and `ci` use bounded local checks; ordinary CI consumes the public binary
-without a verifier source build. The manifest requires PostgreSQL and the
-`integration` tag, so service-aware Make checks may require Docker and differ
-from untagged Go tests. No new ordinary race campaign is added for immutable
-algebra. Specification, persistence, API and adapter changes retain relevant
+`scripts/check.sh` runs the same checks as CI: `go vet`, `go test -race`, the
+glippy lint configured in `.glippy.toml`, govulncheck and gosec. Tests and vet
+use the `integration` tag. Tool versions are pinned in `tools/go.mod`, so the
+Go toolchain is the only prerequisite. Run one step with
+`scripts/check.sh test` (or `vet`, `lint`, `vuln`, `gosec`).
+`API_BASE=<commit> scripts/check.sh api` fails on incompatible API changes
+since that commit; CI runs it against the pull request's base. CI provides
+PostgreSQL in `TEMPORAL_POSTGRES_DSN`, and also runs `scripts/check-docs.sh`
+and a 10000x fuzz smoke for each of the fourteen fuzz targets.
+Specification, persistence, API and adapter changes retain relevant
 conformance, compatibility, live integration and direct-consumer checks.
 
-Short active exploration selects one target. Optional local mutation selects
-one package; neither command is an all-change prerequisite:
+Short active exploration selects one target:
 
 ```bash
 GOMAXPROCS=2 go test -run '^$' -fuzz '^FuzzInstantNotation$' -fuzztime=2s -parallel=1 -timeout=2m ./notation
-golib mutation --module . --package ./notation
 ```
 
 Relevant PostgreSQL changes use a disposable database and exercise the
@@ -71,29 +66,28 @@ TEMPORAL_POSTGRES_DSN='postgres://temporal:temporal@127.0.0.1:5432/temporal_test
 go test -tags=integration -run '^TestPostgreSQLRangeAndMultirangeRoundTrips$' -count=1 -timeout=2m ./adapters/postgres
 ```
 
-`make check-full` retains the complete full-assurance contract, all fourteen
-native fuzz target budgets, conformance, interoperability and benchmarks.
 Preserve pinned PHP compatibility fixtures; relevant PHP compatibility changes
 also use `make -f verification/package.mk php-compat` with the documented
-`PHP_TEMPORAL_SOURCE`. Release qualification remains
-`golib release dry-run --module .`, with the selected manual release workflow
-retaining its PostgreSQL and native qualification. The separate verifier
-diagnostic remains opt-in development evidence, not ordinary PR assurance.
-Report unavailable, skipped and failed boundaries honestly; a local pass is not
-full assurance, hosted-CI or public-release qualification.
+`PHP_TEMPORAL_SOURCE`. Before a release, run CI by hand with `release_dry_run`
+to add the PostgreSQL 18.6 interoperability check. Report unavailable, skipped
+and failed boundaries honestly; a local pass is not hosted-CI or public-release
+qualification.
+
+glippy accepts the existing findings recorded in `.glippy-baseline.json`; new
+findings fail. Fix a finding, or suppress it inline with
+`//glippy:ignore <rule> <reason>`. Regenerate the baseline after fixing
+findings with:
+
+```bash
+GOWORK=off go tool -modfile=tools/go.mod glippy lint --config=.glippy.toml --generate-baseline=.glippy-baseline.json ./...
+```
+
+Secret scanning runs gitleaks with `.gitleaks.toml`. Reviewed false positives
+go in `.gitleaksignore` as exact finding fingerprints.
 
 ## Adding A Module
 
 Follow [repository structure policy](AGENTS.md#repository-structure). New modules
-require an explicit purpose, ownership boundary, dependency review, package
-catalog entry, full quality gates, documentation, changelog, license, security
-policy, compatibility plan, and release dry-run.
-
-## Source Documentation
-
-Install the checksum-pinned public verifier declared in `.golib.yaml`.
-`make source-docs-check` validates objective Go comment, marker, link and
-generated-producer structure; `make check`, `make check-full` and `make ci`
-require it before their existing checks. Shared CI runs the same strict
-contract and includes its result in Required. This is structural enforcement,
-not a substitute for source-truth review or behavioral verification.
+require an explicit purpose, ownership boundary, dependency review, full
+quality gates, documentation, changelog, license, security policy and
+compatibility plan.

@@ -1,7 +1,4 @@
-.PHONY: docs php-compat
-
-docs:
-	./scripts/check-docs.sh
+.PHONY: php-compat
 
 php-compat:
 	test -n "$(PHP_TEMPORAL_SOURCE)" || { echo "set PHP_TEMPORAL_SOURCE"; exit 2; }
