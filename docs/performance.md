@@ -20,7 +20,7 @@ request, memory, or deadline budgets. Formatters check their byte cap after
 notation assembly; `SplitDays`, daily `Split`, and `Steps` use the step ceiling,
 not a universal `OutputPeriods` check.
 
-The shared `golib check` contract runs relation, normalization, parser, and
+`go test -run '^$' -bench . ./...` runs relation, normalization, parser, and
 daily-set allocation benchmarks. Benchmark output is an artifact, not a
 cross-machine hard threshold; regression decisions compare like-for-like
 runners.

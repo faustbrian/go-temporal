@@ -5,226 +5,153 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '17 3 * * *'
+    - cron: '17 3 * * 1'
   workflow_dispatch:
     inputs:
       release_dry_run:
-        description: Run the stable release rehearsal
-        required: false
-        default: false
-        type: boolean
-      verifier_diagnostic:
-        description: Qualify corrected root-module verifier, not release CI
+        description: Run the PostgreSQL 18.6 release interoperability check
         required: false
         default: false
         type: boolean
 
 permissions:
   contents: read
-  security-events: write
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  ci:
-    if: github.event_name != 'workflow_dispatch' || !inputs.verifier_diagnostic
-    uses: faustbrian/go-library-tools/.github/workflows/library-ci.yml@2e4cbadf9ff46cd170548f9374eeecb19b898749 # v2.13.0
-    with:
-      tooling_sha: 2e4cbadf9ff46cd170548f9374eeecb19b898749
-      source_bootstrap: false
-      source_documentation: check
-      public_dependencies: true
-      # The published baseline remains ordinary CI, not a second release run.
-      release_dry_run: false
-
-  verifier-diagnostic:
-    name: Source-built tooling qualification (not a Tools release)
-    if: github.event_name == 'workflow_dispatch' && (inputs.verifier_diagnostic || inputs.release_dry_run)
+  check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18.4-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      TEMPORAL_POSTGRES_DSN: postgres://test:test@127.0.0.1:5432/test?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+      - run: scripts/check.sh
+      - name: Documentation check
+        run: scripts/check-docs.sh
+      - name: Fuzz smoke
+        run: |
+          for target in FuzzInstantNotation FuzzDateNotation FuzzDailyIntervalNotation FuzzFixedDurationNotation FuzzLocalTime; do
+            go test -run='^$' -fuzz="^${target}\$" -fuzztime=10000x -timeout=2m ./notation
+          done
+          go test -run='^$' -fuzz='^FuzzInstantSplitting$' -fuzztime=10000x -timeout=2m ./instant
+          go test -run='^$' -fuzz='^FuzzDateSplitting$' -fuzztime=10000x -timeout=2m ./dateperiod
+          go test -run='^$' -fuzz='^FuzzDailySetNormalization$' -fuzztime=10000x -timeout=2m ./timeofday
+          go test -run='^$' -fuzz='^FuzzDailyIntervalIteration$' -fuzztime=10000x -timeout=2m ./timeofday
+          go test -run='^$' -fuzz='^FuzzDocumentJSON$' -fuzztime=10000x -timeout=2m ./adapters/wire
+          go test -run='^$' -fuzz='^FuzzCollectionDocumentJSON$' -fuzztime=10000x -timeout=2m ./adapters/wire
+          for target in FuzzInstantRangeSQLScan FuzzDateRangeSQLScan FuzzInstantPGXMultirange; do
+            go test -run='^$' -fuzz="^${target}\$" -fuzztime=10000x -timeout=2m ./adapters/postgres
+          done
+
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+      - name: gitleaks
+        env:
+          GOWORK: 'off'
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'push' && github.event.before || '' }}
+        run: |
+          # Scan only the new commits when the base is known and reachable;
+          # otherwise scan the full history.
+          range=()
+          if [[ -n "$BASE" && "$BASE" != 0000000000000000000000000000000000000000 ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            range=(--log-opts="$BASE..HEAD")
+          fi
+          go tool -modfile=tools/go.mod gitleaks git --config=.gitleaks.toml --redact --no-banner "${range[@]}" .
+
+  api:
+    # A pull request whose title marks a breaking change (for example
+    # "feat!: ...") skips the comparison, for a planned major version. The
+    # title is read when CI runs, so set it before pushing; editing it later
+    # takes effect on the next push.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+      - env:
+          API_BASE: ${{ github.event.pull_request.base.sha }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if [[ "$TITLE" =~ ^[a-z]+(\([^\)]*\))?!: ]]; then
+            echo "breaking change declared in the title; skipping the API comparison"
+            exit 0
+          fi
+          scripts/check.sh api
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        with:
+          fail-on-severity: low
+          license-check: true
+          vulnerability-check: true
+
+  codeql:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     permissions:
       contents: read
-    env:
-      GOENV: off
-      GOWORK: off
-      GOTOOLCHAIN: local
-      GOMAXPROCS: '2'
-      GOFLAGS: -p=1
-      GOPROXY: https://proxy.golang.org
-      GOSUMDB: sum.golang.org
-      GOPRIVATE: ''
-      GONOPROXY: ''
-      GONOSUMDB: ''
+      security-events: write
     steps:
-      - name: Reject conflicting qualification selectors
-        env:
-          RELEASE_DRY_RUN: ${{ inputs.release_dry_run }}
-          VERIFIER_DIAGNOSTIC: ${{ inputs.verifier_diagnostic }}
-        run: |
-          if [[ "${RELEASE_DRY_RUN}" == true && "${VERIFIER_DIAGNOSTIC}" == true ]]; then
-            echo 'release rehearsal and verifier diagnostic are separate selections' >&2
-            exit 1
-          fi
-      - name: Initialize task-owned resources
-        env:
-          TASK_ROOT: ${{ runner.temp }}/temporal-verifier-${{ github.run_id }}-${{ github.run_attempt }}
-        run: |
-          set -euo pipefail
-          mkdir -p "${TASK_ROOT}/build" "${TASK_ROOT}/modules" "${TASK_ROOT}/tmp" "${TASK_ROOT}/lint"
-          for kind in container network volume image; do
-            case "${kind}" in
-              container|image) flags=(--all --quiet --no-trunc) ;;
-              network) flags=(--quiet --no-trunc) ;;
-              volume) flags=(--quiet) ;;
-            esac
-            docker "${kind}" ls "${flags[@]}" | sort -u >"${TASK_ROOT}/initial-${kind}.pending"
-            mv "${TASK_ROOT}/initial-${kind}.pending" "${TASK_ROOT}/initial-${kind}"
-          done
-          printf 'GOCACHE=%s\nGOMODCACHE=%s\nGOTMPDIR=%s\nGOLANGCI_LINT_CACHE=%s\nTMPDIR=%s\n' \
-            "${TASK_ROOT}/build" "${TASK_ROOT}/modules" "${TASK_ROOT}/tmp" \
-            "${TASK_ROOT}/lint" "${TASK_ROOT}/tmp" >>"${GITHUB_ENV}"
-      - name: Check out exact producer with complete history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
-          path: producer
           persist-credentials: false
-          fetch-depth: 0
-      - name: Check out reviewed corrected tooling
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          repository: faustbrian/go-library-tools
-          ref: d38bf31e7403501075442de9fde78f9479052996
-          path: verifier-tooling
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+          go-version-file: .go-version
+      - uses: github/codeql-action/init@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4
         with:
-          go-version: '1.27.2'
-          cache: false
-      - name: Build development qualification tooling
-        timeout-minutes: 15
-        working-directory: verifier-tooling
-        run: go build -p 1 -trimpath -buildvcs=false -o "${GOTMPDIR}/golib" ./cmd/golib
-      - name: Run native security and bounded checks for all declared modules
-        if: inputs.verifier_diagnostic
-        timeout-minutes: 60
-        working-directory: producer
-        run: '"${GOTMPDIR}/golib" check --local --all'
-      - name: Verify existing five-second JSON size oracle
-        if: inputs.verifier_diagnostic
-        timeout-minutes: 5
-        working-directory: producer
-        run: go test -p 1 ./adapters/wire -run '^TestJSONStringSizeMatchesStandardEncodingWithoutChangingRepresentation$' -count=1 -timeout=60s
-      - name: Verify corrected source-directory backend regression
-        if: inputs.verifier_diagnostic
-        timeout-minutes: 10
-        working-directory: verifier-tooling
-        run: go test -p 1 -tags=verifierintegration ./internal/mutation -run '^TestPatchedVerifierResolvesPackageDirectories$' -count=1 -timeout=5m
-      - name: Verify union admission and exact counterfactual sensitivity
-        if: inputs.verifier_diagnostic
-        timeout-minutes: 10
-        working-directory: producer
-        env:
-          TEMPORAL_VERIFY_UNION_ADMISSION: 'true'
-        run: |
-          set -euo pipefail
-          proof_root=$(mktemp -d "${GOTMPDIR}/union-admission.XXXXXX")
-          trap 'find "${proof_root}" -type d -exec chmod u+w {} +; find "${proof_root}" -depth -delete' EXIT
-          test_name=TestDateSetUnionRefusesBeforeCombiningInputs
-          go test -p 1 ./dateperiod -run "^${test_name}$" -count=1 -timeout=60s -json | tee "${proof_root}/baseline.json"
-          jq -s -e --arg test "${test_name}" '
-            ([.[] | select(.Test == $test and .Action == "pass")] | length) == 1 and
-            ([.[] | select(.Test == $test and .Action == "skip")] | length) == 0
-          ' "${proof_root}/baseline.json"
-          mkdir "${proof_root}/counterfactual"
-          git archive --format=tar HEAD | tar -xf - -C "${proof_root}/counterfactual"
-          perl -0pi -e '
-            my $old = "\tinputCount := len(s.periods) + len(other.periods)\n";
-            my $new = "\tinputCount := len(s.periods) - len(other.periods)\n";
-            my $count = s/\Q$old\E/$new/g;
-            die "counterfactual source mismatch\n" unless $count == 1;
-          ' "${proof_root}/counterfactual/dateperiod/set.go"
-          if (cd "${proof_root}/counterfactual" && go test -p 1 ./dateperiod -run "^${test_name}$" -count=1 -timeout=60s -json) >"${proof_root}/counterfactual.json"; then
-            printf 'expected union admission counterfactual failure\n' >&2
-            exit 1
-          fi
-          jq -s -e --arg test "${test_name}" '
-            ([.[] | select(.Test == $test and .Action == "fail")] | length) == 1 and
-            any(.[]; .Test == $test and .Action == "output" and
-              (.Output | contains("Union allocated before refusing input_periods")))
-          ' "${proof_root}/counterfactual.json"
-          git diff --exit-code -- dateperiod/set.go
-      - name: Qualify mutation for all root-module packages
-        if: inputs.verifier_diagnostic
-        timeout-minutes: 140
-        working-directory: producer
-        env:
-          TEMPORAL_VERIFY_UNION_ADMISSION: 'true'
-        run: '"${GOTMPDIR}/golib" mutation --module .'
-      - name: Require the viable wire boundary mutant to be killed
-        if: inputs.verifier_diagnostic
-        working-directory: producer
-        run: |
-          set -euo pipefail
-          jq -s -e '
-            [.[].files[] | select(.file_name == "wire.go") | .mutations[] |
-              select(.type == "CONDITIONALS_BOUNDARY" and .line == 197 and .column == 17)] as $results |
-            ($results | length) > 0 and all($results[]; .status == "KILLED")
-          ' .verification/mutation/reports/*.json
-      - name: Validate root release contract with integrated source tooling
-        if: inputs.release_dry_run
-        timeout-minutes: 5
-        working-directory: producer
-        run: '"${GOTMPDIR}/golib" release check --module .'
-      - name: Rehearse root release with integrated source tooling
-        if: inputs.release_dry_run
-        timeout-minutes: 300
-        working-directory: producer
-        env:
-          TEMPORAL_VERIFY_UNION_ADMISSION: 'true'
-        # The supported dry-run validates real evidence and runs every selected
-        # gate when reusable evidence is absent. Its candidate proxy is not a
-        # published module or public SumDB consumer proof.
-        run: '"${GOTMPDIR}/golib" release dry-run --module .'
-      - name: Remove task-owned services and qualification resources
-        if: always()
-        timeout-minutes: 5
-        env:
-          TASK_ROOT: ${{ runner.temp }}/temporal-verifier-${{ github.run_id }}-${{ github.run_attempt }}
-        run: |
-          set -uo pipefail
-          # Only newly acquired IDs on this dedicated runner are task-owned.
-          # Never prune Docker or remove pre-existing runner resources.
-          cleanup_status=0
-          for kind in container network volume image; do
-            if [[ ! -f "${TASK_ROOT}/initial-${kind}" ]]; then
-              continue
-            fi
-            case "${kind}" in
-              container) flags=(--all --quiet --no-trunc); removal=(--force --volumes) ;;
-              network) flags=(--quiet --no-trunc); removal=() ;;
-              volume) flags=(--quiet); removal=() ;;
-              image) flags=(--all --quiet --no-trunc); removal=() ;;
-            esac
-            if docker "${kind}" ls "${flags[@]}" | sort -u >"${TASK_ROOT}/final-${kind}"; then
-              if comm -13 "${TASK_ROOT}/initial-${kind}" "${TASK_ROOT}/final-${kind}" >"${TASK_ROOT}/owned-${kind}"; then
-                xargs -r docker "${kind}" rm "${removal[@]}" <"${TASK_ROOT}/owned-${kind}" || cleanup_status=1
-              else
-                cleanup_status=1
-              fi
-            else
-              cleanup_status=1
-            fi
-          done
-          for target in "${TASK_ROOT}" "${GITHUB_WORKSPACE}/producer" "${GITHUB_WORKSPACE}/verifier-tooling"; do
-            if [[ -d "${target}" ]]; then
-              find "${target}" -type d -exec chmod u+w {} + || cleanup_status=1
-              find "${target}" -depth -delete || cleanup_status=1
-            fi
-          done
-          exit "${cleanup_status}"
+          languages: go
+          build-mode: manual
+          queries: security-extended,security-and-quality
+      - run: scripts/check.sh build
+      - uses: github/codeql-action/analyze@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4
 
+  # Release rehearsal, run by hand with release_dry_run before tagging.
   postgres:
     name: PostgreSQL 18.6 release interoperability
-    if: github.event_name == 'workflow_dispatch' && inputs.release_dry_run == true && !inputs.verifier_diagnostic
+    if: github.event_name == 'workflow_dispatch' && inputs.release_dry_run == true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     services:
@@ -271,25 +198,22 @@ jobs:
             ([.[] | select(.Test == "TestPostgreSQLRangeAndMultirangeRoundTrips" and .Action == "skip")] | length) == 0
           ' "$task_cache/tests.json"
 
+  # The branch ruleset requires this one check, so jobs can change without
+  # touching the ruleset. Skipped jobs (api and dependency-review outside pull
+  # requests, postgres unless selected) count as passing.
   required:
     name: Required
     if: always()
-    needs: [ci, postgres, verifier-diagnostic]
+    needs: [check, secrets, api, dependency-review, codeql, postgres]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require shared workflow
-        env:
-          CI_RESULT: ${{ needs.ci.result }}
-          POSTGRES_RESULT: ${{ needs.postgres.result }}
-          QUALIFICATION_RESULT: ${{ needs.verifier-diagnostic.result }}
-          RELEASE_SELECTED: ${{ github.event_name == 'workflow_dispatch' && inputs.release_dry_run == true }}
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          test "${CI_RESULT}" = success
-          if [ "${RELEASE_SELECTED}" = true ]; then
-            test "${POSTGRES_RESULT}" = success
-            test "${QUALIFICATION_RESULT}" = success
-          else
-            test "${POSTGRES_RESULT}" = skipped
-            test "${QUALIFICATION_RESULT}" = skipped
-          fi
+          for result in $RESULTS; do
+            if [[ "$result" != success && "$result" != skipped ]]; then
+              echo "a required job finished as $result" >&2
+              exit 1
+            fi
+          done

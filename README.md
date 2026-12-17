@@ -2,7 +2,6 @@
 
 [![CI](https://github.com/faustbrian/go-temporal/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/faustbrian/go-temporal/actions/workflows/ci.yml)
 [![CodeQL](https://img.shields.io/badge/CodeQL-required-blue)](https://github.com/faustbrian/go-temporal/actions/workflows/ci.yml)
-[![Mutation](https://img.shields.io/badge/mutation-local_and_scheduled-blue)](CONTRIBUTING.md#verification)
 [![Documentation](https://img.shields.io/badge/docs-structural_checks_in_CI-blue)](docs/)
 [![Go Reference](https://pkg.go.dev/badge/github.com/faustbrian/go-temporal/v3.svg)](https://pkg.go.dev/github.com/faustbrian/go-temporal/v3)
 [![Release](https://img.shields.io/github/v/release/faustbrian/go-temporal?sort=semver)](https://github.com/faustbrian/go-temporal/releases)
@@ -125,23 +124,17 @@ package and no terminal/Gantt renderer in core. Every PHP chart type and option
 is inventoried, and the core period/set values preserve a future renderer seam.
 Full PHP-package compatibility is not claimed while this gap remains.
 
-See the versioned [Golib ecosystem index](https://github.com/faustbrian/go-library-tools/blob/v1.8.4/docs/ecosystem/README.md)
-and [package-family selection guidance](https://github.com/faustbrian/go-library-tools/blob/v1.8.4/docs/ecosystem/design-language.md#package-families-and-selection)
-for the shared design language this module follows.
-
 ## Quality and local gates
 
 ```sh
 go test ./...
-make check
+scripts/check.sh
 ```
 
-With the qualified public verifier, `make check` and `make ci` select bounded
-local checks; `make check-full` preserves explicit full assurance. The manifest's
-PostgreSQL service and integration tag make the Make route distinct from
-untagged Go tests. See [contributor verification](CONTRIBUTING.md#verification)
-for selected 2s fuzzing, optional single-package mutation and relevant PHP,
-PostgreSQL and release checks.
+`scripts/check.sh` runs the same checks as CI. The live PostgreSQL tests need
+the `integration` tag and skip unless `TEMPORAL_POSTGRES_DSN` is set; CI
+provides both. See [contributor verification](CONTRIBUTING.md#verification)
+for selected 2s fuzzing and relevant PHP, PostgreSQL and release checks.
 
 See the [documentation index](docs/README.md) and [testing guide](docs/testing.md) for the evidence model and
 [docs/hardening.md](docs/hardening.md) for the current algebra audit. See
